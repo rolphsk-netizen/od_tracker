@@ -12,7 +12,7 @@ st.set_page_config(page_title="OD Engagement Tracker", layout="wide")
 # ==========================================
 # 1. CONFIGURATION & OPTIONS
 # ==========================================
-TEAM_MEMBERS = ["Scott", "Alice", "Bob", "Sarah", "Mike"]
+TEAM_MEMBERS = ["Chris", "Dyan", "Libby", "Michele", "Molly", "Scott"]
 
 STATUS_OPTIONS = ["Requested", "In Process", "Completed"]
 CATEGORY_OPTIONS = [
