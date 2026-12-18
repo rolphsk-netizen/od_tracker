@@ -4,7 +4,7 @@ import json
 import uuid
 import pandas as pd
 import plotly.express as px
-from datetime import date
+from datetime import date, datetime
 from dropbox.exceptions import ApiError
 
 st.set_page_config(page_title="OD Engagement Tracker", layout="wide")
@@ -12,7 +12,7 @@ st.set_page_config(page_title="OD Engagement Tracker", layout="wide")
 # ==========================================
 # 1. CONFIGURATION & OPTIONS
 # ==========================================
-TEAM_MEMBERS = ["Chris", "Dyan", "Libby", "Michele", "Molly", "Scott"]
+TEAM_MEMBERS = ["Scott", "Alice", "Bob", "Sarah", "Mike"]
 
 STATUS_OPTIONS = ["Requested", "In Process", "Completed"]
 CATEGORY_OPTIONS = [
@@ -25,6 +25,11 @@ REQUEST_TYPE_OPTIONS = [
     "From HRO", "TDRequest email"
 ]
 CONSULT_TYPE_OPTIONS = ["CD", "OD"]
+
+
+# Helper function to get index for edit forms safely
+def get_index(options_list, value):
+    return options_list.index(value) if value in options_list else 0
 
 
 # ==========================================
@@ -88,6 +93,100 @@ if page == "👤 Individual Tracker":
 
     st.divider()
 
+    # --- NEW: CONSULTANT SPECIFIC CHARTS ---
+    user_df = pd.DataFrame(user_data)
+    if not user_df.empty:
+        st.subheader(f"📈 {selected_user}'s Portfolio Metrics")
+
+        # Replaced columns with Tabs to give charts 100% width
+        chart_tab1, chart_tab2 = st.tabs(["📊 By Client Area", "📊 By OD Service Category"])
+
+        with chart_tab1:
+            client_area_df = user_df[user_df["client_area"] != ""]
+
+            if not client_area_df.empty:
+                client_area_counts = (
+                    client_area_df["client_area"]
+                    .value_counts()
+                    .rename_axis("Client Area")
+                    .reset_index(name="Engagements")
+                    .sort_values("Engagements", ascending=True)
+                )
+
+                fig_client_area = px.bar(
+                    client_area_counts,
+                    x="Engagements",
+                    y="Client Area",
+                    orientation="h",
+                    text="Engagements",
+                    color="Client Area",
+                )
+
+                fig_client_area.update_layout(
+                    height=max(400, 42 * len(client_area_counts) + 100),
+                    margin=dict(t=30, b=40, l=20, r=40),
+                    showlegend=False,
+                    xaxis_title="Number of Engagements",
+                    yaxis_title=None,
+                )
+
+                fig_client_area.update_traces(
+                    textposition="outside",
+                    cliponaxis=False,
+                )
+
+                st.plotly_chart(fig_client_area, use_container_width=True)
+
+            else:
+                st.info("No client areas specified yet.")
+
+        with chart_tab2:
+            service_cat_df = user_df[user_df['service_category'] != ""]
+            if not service_cat_df.empty:
+                fig_service = px.pie(service_cat_df, names='service_category', hole=0.4)
+
+                # ADDED HEIGHT AND MARGIN HERE
+            with chart_tab2:
+                service_cat_df = user_df[user_df["service_category"] != ""]
+
+                if not service_cat_df.empty:
+                    service_counts = (
+                        service_cat_df["service_category"]
+                        .value_counts()
+                        .rename_axis("Service Category")
+                        .reset_index(name="Engagements")
+                        .sort_values("Engagements", ascending=True)
+                    )
+
+                    fig_service = px.bar(
+                        service_counts,
+                        x="Engagements",
+                        y="Service Category",
+                        orientation="h",
+                        text="Engagements",
+                        color="Service Category",
+                    )
+
+                    fig_service.update_layout(
+                        height=max(400, 42 * len(service_counts) + 100),
+                        margin=dict(t=30, b=40, l=20, r=40),
+                        showlegend=False,
+                        xaxis_title="Number of Engagements",
+                        yaxis_title=None,
+                    )
+
+                    fig_service.update_traces(
+                        textposition="outside",
+                        cliponaxis=False,
+                    )
+
+                    st.plotly_chart(fig_service, use_container_width=True)
+
+                else:
+                    st.info("No service categories specified yet.")
+
+            st.divider()
+
     # --- ADD NEW ENGAGEMENT FORM ---
     with st.expander("➕ Log a New Engagement", expanded=False):
         with st.form("new_engagement_form", clear_on_submit=True):
@@ -147,12 +246,7 @@ if page == "👤 Individual Tracker":
                     try:
                         df = pd.read_csv(uploaded_file).fillna("")
                     except UnicodeDecodeError:
-                        try:
-                            uploaded_file.seek(0)
-                            df = pd.read_csv(uploaded_file, encoding="mac_roman").fillna("")
-                        except UnicodeDecodeError:
-                            uploaded_file.seek(0)
-                            df = pd.read_csv(uploaded_file, encoding="latin1").fillna("")
+                        df = pd.read_csv(uploaded_file, encoding="mac_roman").fillna("")
 
                     imported_count = 0
                     for index, row in df.iterrows():
@@ -177,7 +271,7 @@ if page == "👤 Individual Tracker":
                 except Exception as e:
                     st.error(f"Error reading the file: {e}")
 
-    # --- DISPLAY CURRENT ENGAGEMENTS ---
+    # --- DISPLAY CURRENT ENGAGEMENTS (With Inline Edit) ---
     st.subheader(f"📂 {selected_user}'s Active Engagements")
 
     if not user_data:
@@ -202,29 +296,94 @@ if page == "👤 Individual Tracker":
                        reverse=(sort_order == "Descending"))
         st.write("")
 
-        for engagement in user_data:
+        # Loop through engagements
+        for i, engagement in enumerate(user_data):
             status_icon = "🟢" if engagement['status'] == "Completed" else "🟡" if engagement[
                                                                                      'status'] == "In Process" else "🔵"
+
             with st.expander(
                     f"{status_icon} **{engagement['client']}** — {engagement.get('service_category', '')} (Updated: {engagement.get('update_date', '')})"):
-                d_col1, d_col2, d_col3 = st.columns(3)
-                with d_col1:
-                    st.markdown(
-                        f"**Contact:** {engagement.get('client_contact', '')} ({engagement.get('client_contact_title', '')})")
-                    st.markdown(f"**Area:** {engagement.get('client_area', '')}")
-                with d_col2:
-                    st.markdown(f"**Status:** {engagement.get('status', '')}")
-                    st.markdown(f"**Consult Type:** {engagement.get('consult_type', '')}")
-                with d_col3:
-                    st.markdown(f"**HRO:** {engagement.get('hro', '')}")
-                    st.markdown(f"**Request Type:** {engagement.get('request_type', '')}")
-                st.markdown("**Details:**")
-                st.write(engagement.get('details', ''))
-                st.divider()
-                if st.button("🗑️ Delete Record", key=f"del_{engagement['id']}"):
-                    user_data = [e for e in user_data if e['id'] != engagement['id']]
-                    save_engagements(selected_user, user_data, dbx)
-                    st.rerun()
+
+                # Check if this specific engagement is currently in "Edit Mode"
+                edit_key = f"edit_mode_{engagement['id']}"
+
+                if st.session_state.get(edit_key, False):
+                    # --- EDIT MODE VIEW ---
+                    with st.form(key=f"edit_form_{engagement['id']}"):
+                        st.markdown(f"### 📝 Editing: {engagement['client']}")
+
+                        try:
+                            current_date = datetime.strptime(engagement.get('update_date', ''), "%Y-%m-%d").date()
+                        except ValueError:
+                            current_date = date.today()
+
+                        e_col1, e_col2, e_col3 = st.columns(3)
+                        with e_col1:
+                            e_date = st.date_input("Update Date", value=current_date)
+                            e_status = st.selectbox("Status", STATUS_OPTIONS,
+                                                    index=get_index(STATUS_OPTIONS, engagement.get('status')))
+                            e_client = st.text_input("Client", value=engagement.get('client', ''))
+                            e_area = st.text_input("Client Area", value=engagement.get('client_area', ''))
+                        with e_col2:
+                            e_contact = st.text_input("Client Contact Name", value=engagement.get('client_contact', ''))
+                            e_title = st.text_input("Client Contact Title",
+                                                    value=engagement.get('client_contact_title', ''))
+                            e_hro = st.text_input("HRO", value=engagement.get('hro', ''))
+                        with e_col3:
+                            e_ctype = st.selectbox("Consult Type", CONSULT_TYPE_OPTIONS,
+                                                   index=get_index(CONSULT_TYPE_OPTIONS,
+                                                                   engagement.get('consult_type')))
+                            e_cat = st.selectbox("OD Service Category", CATEGORY_OPTIONS,
+                                                 index=get_index(CATEGORY_OPTIONS, engagement.get('service_category')))
+                            e_rtype = st.selectbox("Request Type", REQUEST_TYPE_OPTIONS,
+                                                   index=get_index(REQUEST_TYPE_OPTIONS,
+                                                                   engagement.get('request_type')))
+
+                        e_details = st.text_area("Details", value=engagement.get('details', ''), height=100)
+
+                        save_btn, cancel_btn = st.columns([1, 4])
+                        if save_btn.form_submit_button("💾 Save Changes", type="primary"):
+                            user_data[i].update({
+                                "update_date": e_date.strftime("%Y-%m-%d"), "status": e_status, "client": e_client,
+                                "client_contact": e_contact, "client_contact_title": e_title, "client_area": e_area,
+                                "service_category": e_cat, "request_type": e_rtype, "consult_type": e_ctype,
+                                "hro": e_hro, "details": e_details
+                            })
+                            save_engagements(selected_user, user_data, dbx)
+                            st.session_state[edit_key] = False  # Turn off edit mode
+                            st.rerun()
+
+                        elif cancel_btn.form_submit_button("❌ Cancel"):
+                            st.session_state[edit_key] = False  # Turn off edit mode
+                            st.rerun()
+                else:
+                    # --- NORMAL DISPLAY VIEW ---
+                    d_col1, d_col2, d_col3 = st.columns(3)
+                    with d_col1:
+                        st.markdown(
+                            f"**Contact:** {engagement.get('client_contact', '')} ({engagement.get('client_contact_title', '')})")
+                        st.markdown(f"**Area:** {engagement.get('client_area', '')}")
+                    with d_col2:
+                        st.markdown(f"**Status:** {engagement.get('status', '')}")
+                        st.markdown(f"**Consult Type:** {engagement.get('consult_type', '')}")
+                    with d_col3:
+                        st.markdown(f"**HRO:** {engagement.get('hro', '')}")
+                        st.markdown(f"**Request Type:** {engagement.get('request_type', '')}")
+                    st.markdown("**Details:**")
+                    st.write(engagement.get('details', ''))
+
+                    st.divider()
+
+                    btn_col1, btn_col2, _ = st.columns([1, 1, 4])
+                    with btn_col1:
+                        if st.button("📝 Edit", key=f"edit_btn_{engagement['id']}"):
+                            st.session_state[edit_key] = True
+                            st.rerun()
+                    with btn_col2:
+                        if st.button("🗑️ Delete", key=f"del_{engagement['id']}"):
+                            user_data = [e for e in user_data if e['id'] != engagement['id']]
+                            save_engagements(selected_user, user_data, dbx)
+                            st.rerun()
 
 # =====================================================================
 # PAGE 2: TEAM DASHBOARD (METRICS & CHARTS)
@@ -264,7 +423,6 @@ elif page == "📈 Team Dashboard":
         )
 
         # 3. Apply the Filters to the Data
-        # Check if the user selected a start and end date properly
         if len(date_range) == 2:
             start_date, end_date = date_range
             mask = (
@@ -274,7 +432,7 @@ elif page == "📈 Team Dashboard":
             )
             filtered_df = df[mask]
         else:
-            filtered_df = df[df['status'].isin(selected_statuses)]  # Fallback if dates are incomplete
+            filtered_df = df[df['status'].isin(selected_statuses)]
 
         # 4. Display Key Metric Numbers
         st.subheader("Overview")
@@ -291,7 +449,6 @@ elif page == "📈 Team Dashboard":
             # 5. CHARTS (Using Plotly)
             colA, colB = st.columns(2)
 
-            # Chart 1: Consultant Workload
             with colA:
                 st.markdown("**Engagements by Consultant**")
                 consultant_counts = filtered_df['Consultant'].value_counts().reset_index()
@@ -299,22 +456,17 @@ elif page == "📈 Team Dashboard":
                 fig1 = px.bar(consultant_counts, x='Consultant', y='Count', color='Consultant')
                 st.plotly_chart(fig1, use_container_width=True)
 
-            # Chart 2: OD Service Category
             with colB:
                 st.markdown("**Engagements by OD Service Category**")
                 category_counts = filtered_df['service_category'].value_counts().reset_index()
                 category_counts.columns = ['Category', 'Count']
-                # Horizontal bar chart is better for long category names!
                 fig2 = px.bar(category_counts, y='Category', x='Count', orientation='h', color='Category')
-                # Hide the legend to save space
                 fig2.update_layout(showlegend=False, yaxis={'categoryorder': 'total ascending'})
                 st.plotly_chart(fig2, use_container_width=True)
 
             st.divider()
 
-            # Chart 3: Client Area
             st.markdown("**Engagements by Client Area**")
-            # Filter out empty client areas
             client_area_df = filtered_df[filtered_df['client_area'] != ""]
             if not client_area_df.empty:
                 area_counts = client_area_df['client_area'].value_counts().reset_index()
@@ -324,6 +476,5 @@ elif page == "📈 Team Dashboard":
             else:
                 st.info("No client areas specified in the filtered data.")
 
-            # Optional: Show the raw filtered data at the bottom
             with st.expander("🔍 View Filtered Raw Data"):
                 st.dataframe(filtered_df.drop(columns=['id', 'details'], errors='ignore'), use_container_width=True)
